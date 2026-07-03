@@ -1,271 +1,95 @@
-# AI 开发编排系统
+# AI 开发与测试 Skills
 
-> 让 AI 在写完代码后自动完成"分析→修复→编译→冒烟→测试"全流程，你只看结果。
+> 面向 AI 辅助开发的轻量级改后验证 skill 体系。
 
-版本: 1.1.0 | 日期: 2026-04-17
+版本: 2.0.0 | 日期: 2026-07-03
 
----
+## 定位
 
-## 问题
+这个仓库提供 6 个 skill，用来让 AI 在改完代码后完成合适的验证。v2 针对更强的新模型做了重构：入口 skill 保持短小，模型根据真实 diff 和项目脚本选择足够但不过度的验证路径，复杂修复和 E2E 诊断细节放到 references 按需读取。
 
-在 Spring Boot 多模块项目开发中，AI 改完代码后常见的返工循环：
+核心目标不是强迫所有项目跑同一条流水线，而是让 AI：
 
-1. **AI 改完代码不编译** → 重启后发现编译失败
-2. **改了A忘了改B** → 实体改了测试没同步，install 阶段才报错
-3. **组件扫描遗漏** → 新模块 Controller/Repository 没被扫描，API 全部 404
-4. **改了源码没重新安装** → 运行的是旧 JAR，Bug 没修
-5. **E2E 测的是壳不是芯** → 页面可见=通过，API 404 了照样通过
+- 真的证明改动有效；
+- 不用硬编码端口、账号、路径和包名；
+- 不通过删除/放宽测试来制造绿色；
+- 清楚区分本地通过、测试环境通过和线上验证。
 
-每次出问题需要：手动重启 → 看报错 → 贴给 AI → 改 → 再重启 → 循环 5-6 轮。
+## Skill 列表
 
-## 解决方案
+| Skill | 角色 | 何时使用 |
+| --- | --- | --- |
+| `ai-dev-orchestrator` | 改后验证主入口 | 代码改动可能需要编译、冒烟、API、浏览器或 E2E 验证 |
+| `ai-dev-fix` | 机械性失败修复 | 编译/启动/冒烟/测试失败像是不同步、fixture 过期、扫描遗漏或路径漂移 |
+| `ai-test-route` | 风险驱动测试路由 | 不确定该跑多深的测试 |
+| `bs-ai-lightweight` | 快速本地冒烟 | 页面/API/登录/单一流程快速确认即可 |
+| `bs-ai-standard` | 单功能浏览器测试 | 单个功能需要交互、断言、API 感知、表单或登录态 |
+| `bs-ai-e2e` | 发布级流程验证 | 跨页面/跨模块业务流程需要 UI 和运行时证据 |
 
-三层 Skill 架构，AI 全自动化处理，人只看结果：
+## 验证契约
 
-| Skill | 角色 | 触发方式 |
-|-------|------|---------|
-| `ai-dev-orchestrator` | 主入口，编排全流程 | `/dev-orchestrate` 或 `/开发编排` |
-| `ai-dev-fix` | 内部调用，自动修复编译/启动错误 | 编排器自动调用 |
-| `ai-test-route` | 内部调用，智能选择测试深度 | 编排器自动调用 |
+`ai-dev-orchestrator` 应该：
 
----
+1. 先读取真实 diff、项目脚本、CI 配置和现有测试。
+2. 按行为风险选择验证深度，而不是套固定流水线。
+3. 优先使用仓库已有命令，不优先使用通用示例。
+4. 只有机械性不同步时才使用 `ai-dev-fix`。
+5. 输出证据：运行了什么命令、结果如何、自动修了哪些文件、跳过了什么、剩余风险是什么、验证是本地还是线上。
 
-## 快速开始
+## 测试深度
 
-### 三步操作
+| 风险 | 典型改动 | 最低验证 |
+| --- | --- | --- |
+| 极小 | 文档、注释、静态文案、孤立样式 | 可不跑运行时检查，或只做定向 UI 冒烟 |
+| 低 | 内部重构、Entity/DTO/Service 改动且不改 API contract | 编译/build + 聚焦单测/集成测试 |
+| 中 | Controller、API 响应结构、异常处理、鉴权边界、表单行为 | 编译/build + 聚焦测试 + API/浏览器冒烟 |
+| 高 | 新模块、跨模块流程、数据库迁移、权限、订单/支付类流程 | 完整 E2E，并采集 network/console 证据 |
 
-```
-1. 让 AI 改代码      → "把 Inventory 的 unit 字段从枚举改为 String"
-2. 等 AI 改完       → 输入 "/开发编排"
-3. 看验证报告       → 通过就提交，失败让 AI 继续修
-```
+## 重要边界
 
-### 触发命令
+- 不要使用未配置的硬编码路径、端口、账号、包名或接口。
+- 不要删除、跳过、放宽测试来换绿色。
+- 浏览器流程不能只看页面可见，还要看关键 API/network/console 证据。
+- 高风险测试失败后不要降级成轻量测试来掩盖问题。
+- 本地 green 不等于测试环境或线上验证。
 
-| 命令 | 说明 |
-|------|------|
-| `/开发编排` | 中文命令，推荐日常使用 |
-| `/dev-orchestrate` | 英文命令，功能相同 |
+## 安装
 
----
+复制目录到对应 agent 的 skills 目录。
 
-## 架构概览
+Claude Code:
 
-```
-                    /开发编排
-                      │
-                      ▼
-             ai-dev-orchestrator（主编排器）
-                      │
-          ┌───────────┼───────────┐
-          ▼           ▼           ▼
-    ai-dev-fix    (编译+冒烟)   ai-test-route
-    （自动修复）  （本 skill 内）  （测试路由）
-```
-
----
-
-## 工作流程
-
-| Phase | 做什么 | 预计耗时 |
-|-------|--------|---------|
-| 1. 影响分析 | 扫描最近的改动，判断需要同步改什么 | 10秒 |
-| 2. 自动修复 | AI 自动修复测试不同步、编译错误 | 30秒-2分钟 |
-| 3. 编译验证 | `mvn test-compile` + `mvn install` | 1-3分钟 |
-| 4. 冒烟验证 | 启动后端 + 核心 API 检查 | 30秒-1分钟 |
-| 5. 智能测试 | 根据改动范围选择测试深度 | 3-20分钟 |
-| 6. 生成报告 | Dev 反馈卡片 | 5秒 |
-
----
-
-## 典型场景
-
-### 场景 1：改了实体类
-
-```
-你: "把 Inventory 的 unit 字段从枚举改为 String"
-AI: 修改了 Inventory.java, InventoryDTO.java
-你: "/开发编排"
-AI: 自动跑完 影响分析→修复测试→编译→冒烟→测试
-    输出报告: ✅ 全部通过
+```bash
+cp -r ai-dev-orchestrator ~/.claude/skills/
+cp -r ai-dev-fix ~/.claude/skills/
+cp -r ai-test-route ~/.claude/skills/
+cp -r bs-ai-lightweight ~/.claude/skills/
+cp -r bs-ai-standard ~/.claude/skills/
+cp -r bs-ai-e2e ~/.claude/skills/
 ```
 
-**原来需要**：手动编译 → 发现测试报错 → 贴给 AI → 修测试 → 再编译 → 循环 3 轮
-**现在需要**：一个命令，全自动
+Codex:
 
-### 场景 2：新增模块
-
-```
-你: "新增采购审批模块"
-AI: 创建了 Controller/Service/Repository
-你: "/开发编排"
-AI: 自动检查组件扫描 → 确认覆盖 → 编译 → 安装 → 启动 → 冒烟 → E2E
-    输出报告: ✅ 全部通过，新模块 API 正常
+```bash
+cp -r ai-dev-orchestrator ~/.codex/skills/
+cp -r ai-dev-fix ~/.codex/skills/
+cp -r ai-test-route ~/.codex/skills/
+cp -r bs-ai-lightweight ~/.codex/skills/
+cp -r bs-ai-standard ~/.codex/skills/
+cp -r bs-ai-e2e ~/.codex/skills/
 ```
 
-**原来需要**：手动重启 → 发现 API 404 → 排查组件扫描 → 修 → 再重启 → 循环 4-5 轮
-**现在需要**：一个命令，全自动
+## 按需参考资料
 
-### 场景 3：修复 Bug
+入口 skill 只保留关键规则，重内容按需读取：
 
-```
-你: "错误密码登录返回 500，应该返回 401"
-AI: 修改了 GlobalExceptionHandler 和组件扫描
-你: "/开发编排"
-AI: 重新编译 → 重新安装 → 检测旧进程 → 提示重启 → 冒烟验证 401
-    输出报告: ✅ Bug 已修复验证通过
-```
+- `ai-dev-fix/references/fix-patterns.md`
+- `ai-dev-orchestrator/references/maven-phases.md`
+- `ai-dev-orchestrator/references/smoke-checks.md`
+- `ai-test-route/references/test-depth-guide.md`
+- `bs-ai-e2e/autopsy-matrix.md`
+- `bs-ai-e2e/test-report-template.md`
 
-### 场景 4：小改动快速验证
+## License
 
-```
-你: "把用户列表搜索框 placeholder 改成中文"
-AI: 修改了 UserList.tsx
-你: "/开发编排"
-AI: 判断纯前端改动 → 跳过后端编译 → 前端冒烟 → 30 秒出报告
-    输出报告: ✅ 前端通过，无需后端测试
-```
-
----
-
-## Skill 说明
-
-### ai-dev-orchestrator（AI 开发编排器）
-
-开发全流程的唯一入口。在 AI 完成代码修改后自动触发。
-
-**何时使用**：
-
-| 场景 | 是否需要 |
-|------|---------|
-| 修改了实体类（Entity） | ✅ 必须 |
-| 新增或修改了 Controller/Service/Repository | ✅ 必须 |
-| 改了配置文件（pom.xml、application.yml） | ✅ 必须 |
-| 修改了前端组件 | ✅ 必须 |
-| 只改了注释、格式化、空白行 | ❌ 可以跳过 |
-| 明确只改了前端样式文案 | ❌ 可以跳过 |
-
-### ai-dev-fix（AI 开发修复器）
-
-被编排器内部调用的自动修复引擎。支持的修复模式：
-
-| 模式 | 症状 | 修复内容 |
-|------|------|---------|
-| 实体字段变更 | 测试编译类型不兼容 | 同步测试中的类型引用 |
-| Mockito 歧义 | thenReturn 引用不明确 | 添加类型转换或改用 doReturn |
-| 找不到方法 | 测试调用了不存在的方法 | 移除或更新方法调用 |
-| @ComponentScan 遗漏 | Bean 找不到 | 扩大扫描范围 |
-| WebSocket 可选依赖 | 条件依赖未注册 | 加 @ConditionalOnBean + @Nullable |
-| GlobalExceptionHandler 未生效 | 异常返回 500 | 确认包扫描覆盖 |
-| API 路径不匹配 | E2E 测试 404 | 修正测试路径 |
-| 依赖版本不匹配 | Maven 找不到依赖 | 按顺序安装依赖模块 |
-
-### ai-test-route（AI 测试路由器）
-
-根据改动范围智能选择测试深度：
-
-| 改动范围 | 特征 | 测试深度 | 预计耗时 |
-|---------|------|---------|---------|
-| **极小** | 纯前端文案/样式 | 前端冒烟 | 30秒 |
-| **小** | 单个 Entity/Service 改动 | bs-ai-lightweight | 3-5分钟 |
-| **中** | Controller 改动、API 行为变化 | bs-ai-standard | 5-10分钟 |
-| **大** | 新增模块、多模块重构 | bs-ai-e2e | 10-20分钟 |
-
----
-
-## 报告说明
-
-### 成功报告
-
-```
-✅ 开发验证完成 | 2026-04-17 14:30
-────────────────────────────────
-改动: Inventory unit 字段从 Enum 改为 String
-影响范围: 小
-  影响分析: ✅ 完成
-  自动修复: ✅ 修复 2 个测试文件
-  编译验证: ✅ 通过
-  打包验证: ✅ 通过
-  冒烟检查: ✅ 6/6 API 通过
-  测试: ✅ 3/3 通过 (bs-ai-lightweight)
-────────────────────────────────
-总耗时: 2 分 15 秒
-你可以: 直接提交 / 继续开发
-```
-
-### 失败报告
-
-```
-❌ 开发验证未完成 | 2026-04-17 14:30
-────────────────────────────────
-  影响分析: ✅ 完成
-  自动修复: ❌ 3 次修复后仍失败
-  编译错误: PurchaseOrderServiceTest.java:96 找不到符号 getProcessDefinitionName()
-  建议: 请手动检查测试文件与实体类的类型匹配
-────────────────────────────────
-需要人工介入
-```
-
----
-
-## 配置
-
-参见 [CONFIGURATION.md](CONFIGURATION.md)：
-- 设置项目路径
-- 配置冒烟 API 端点
-- 自定义组件扫描包路径
-- 适配 Gradle/Node.js 项目
-
----
-
-## 外部技能依赖
-
-| 技能 | 必需/可选 | 用途 |
-|------|-----------|------|
-| `bs-ai-lightweight` | 可选 | 轻量冒烟测试 |
-| `bs-ai-standard` | 可选 | 标准 API + 前端测试 |
-| `bs-ai-e2e` | 可选 | 深度 E2E 测试（需 Playwright MCP） |
-
-> 即使未安装这些外部技能，编排器仍可正常执行 Phase 1-4（影响分析、自动修复、编译验证、冒烟检查），仅跳过 Phase 5（智能测试）。
-
----
-
-## 设计原则
-
-基于 Karpathy 编码原则和 Superpower 工作流设计：
-
-| Karpathy 原则 | 在本系统中的体现 |
-|-------------|----------------|
-| **Think Before Coding** | Phase 1 先分析影响范围，而不是盲目编译 |
-| **Simplicity First** | 只验证必要层级，不跑全量测试 |
-| **Surgical Changes** | 修复只改受影响文件，不碰其他代码 |
-| **Goal-Driven Execution** | 成功标准明确 = 编译通过 + 冒烟通过 + 测试通过 |
-
----
-
-## 文件结构
-
-```
-├── LICENSE
-├── README.md              ← English
-├── README.zh.md           ← 中文（本文件）
-├── CONFIGURATION.md       ← 配置指南（中英双语）
-├── design.md              ← 设计笔记（中文）
-├── ai-dev-orchestrator/
-│   ├── SKILL.md
-│   └── references/
-│       ├── maven-phases.md
-│       └── smoke-checks.md
-├── ai-dev-fix/
-│   ├── SKILL.md
-│   └── references/
-│       └── fix-patterns.md
-└── ai-test-route/
-    ├── SKILL.md
-    └── references/
-        └── test-depth-guide.md
-```
-
----
-
-*文档版本: 1.1.0 | 最后更新: 2026-04-17*
+MIT License. See [LICENSE](LICENSE).
